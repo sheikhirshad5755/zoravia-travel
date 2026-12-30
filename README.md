@@ -1,6 +1,6 @@
-# Wanderly Travel — Full-Stack Java + React Application
+# Zoravia Travel — Full-Stack Java + React Application
 
-Wanderly Travel is a travel booking web app built with a **React 19 + TypeScript + Vite + Tailwind CSS v4** frontend and a **Spring Boot 3.5 (Java 21) + Gradle Wrapper** backend designed for **Firebase Cloud Firestore** (with an automatic in-memory fallback profile for local development).
+Zoravia Travel is a travel booking web app built with a **React 19 + TypeScript + Vite + Tailwind CSS v4** frontend and a **Spring Boot 3.5 (Java 21) + Gradle Wrapper** backend designed for **Firebase Cloud Firestore** (with an automatic in-memory fallback profile for local development).
 
 ## Project Structure
 
