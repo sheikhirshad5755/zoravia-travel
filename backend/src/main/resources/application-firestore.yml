@@ -1,0 +1,5 @@
+# Cloud Firestore profile — requires FIREBASE_CREDENTIALS_PATH or GOOGLE_APPLICATION_CREDENTIALS
+wanderly:
+  storage:
+    mode: firestore
+    seed-sample-data: ${FIREBASE_SEED_SAMPLE_DATA:false}

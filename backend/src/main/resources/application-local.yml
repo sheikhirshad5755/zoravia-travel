@@ -1,0 +1,5 @@
+# Local development profile — uses in-memory repository without requiring Firebase credentials
+wanderly:
+  storage:
+    mode: in-memory
+    seed-sample-data: ${SEED_SAMPLE_DATA:true}

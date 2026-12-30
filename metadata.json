@@ -1,0 +1,6 @@
+{
+  "name": "Zoravia Travel",
+  "description": "An elegant travel booking application to explore, plan, and discover your next dream destinations. Styled after the Zoravia Travel brand with custom search filters, interactive travel features, and pristine card sections.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

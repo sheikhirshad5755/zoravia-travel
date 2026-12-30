@@ -1,0 +1,20 @@
+# Build artifacts & caches
+.gradle/
+build/
+out/
+bin/
+
+# Secrets & local env — NEVER bake credentials into container images
+.env
+.env.*
+!.env.example
+*firebase-adminsdk*.json
+service-account*.json
+secrets/
+
+# Local IDE & VCS files
+.git/
+.gitignore
+.idea/
+*.iml
+.vscode/
