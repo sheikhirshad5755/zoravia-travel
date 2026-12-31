@@ -37,7 +37,16 @@ export default function Navbar({ onOpenBookings, bookingsCount }: NavbarProps) {
   const [loginModalMode, setLoginModalMode] = useState<'login' | 'switch'>('login');
   const [currency, setCurrency] = useState<'USD' | 'EUR' | 'GBP'>('USD');
 
-  const userInitials = user?.email ? user.email.slice(0, 2).toUpperCase() : null;
+  const userInitials = user?.displayName
+    ? user.displayName
+        .split(/\s+/)
+        .map((part) => part[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase()
+    : user?.email
+    ? user.email.slice(0, 2).toUpperCase()
+    : null;
 
   const openLoginModal = (mode: 'login' | 'switch') => {
     setIsProfileOpen(false);
@@ -197,13 +206,28 @@ export default function Navbar({ onOpenBookings, bookingsCount }: NavbarProps) {
                       </div>
                       <div className="overflow-hidden">
                         <h4 className="font-semibold text-sm text-brand-blue-dark truncate">
-                          {user ? (isAdmin ? 'Admin Account' : 'My Account') : 'Guest'}
+                          {user
+                            ? user.displayName || (isAdmin ? 'Admin Account' : 'My Account')
+                            : 'Guest'}
                         </h4>
                         <p className="text-xs text-brand-blue-muted truncate">
                           {user?.email || 'Not signed in'}
                         </p>
                       </div>
                     </div>
+
+                    {/* Loyalty Tier */}
+                    {user && (
+                      <div className="p-3 bg-gradient-to-r from-blue-50/50 to-indigo-50/50 rounded-xl space-y-1 border border-blue-50/50">
+                        <div className="flex justify-between items-center text-xs">
+                          <span className="text-brand-blue-muted font-medium">Gold Member Level</span>
+                          <span className="text-primary-500 font-bold uppercase tracking-wide">12,450 pts</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                          <div className="w-3/4 h-full bg-primary-500 rounded-full" />
+                        </div>
+                      </div>
+                    )}
 
                     {/* Inner Links */}
                     <div className="space-y-1 block text-left">

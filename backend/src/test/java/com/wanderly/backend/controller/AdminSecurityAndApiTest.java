@@ -150,7 +150,10 @@ class AdminSecurityAndApiTest {
                 .andReturn();
         String destId = objectMapper.readTree(createDestRes.getResponse().getContentAsString()).get("id").asText();
 
-        // Tampered customer-submitted price is overridden by server catalog price when destinationId is sent
+        // Valid customer token creates booking; spoofed customerEmail is ignored in favor of token email
+        FirebaseToken buyerToken = mockToken("buyer-uid", "buyer@example.com", Map.of());
+        when(firebaseAuth.verifyIdToken("buyer-token", true)).thenReturn(buyerToken);
+
         String tamperedBooking = """
                 {
                   "destinationId": "%s",
@@ -161,15 +164,17 @@ class AdminSecurityAndApiTest {
                   "quantity": 2,
                   "travelers": "2 Adults",
                   "price": 1.00,
-                  "customerEmail": "buyer@example.com"
+                  "customerEmail": "spoofed@example.com"
                 }
                 """.formatted(destId);
         MvcResult createdBookingRes = mockMvc.perform(post("/api/bookings")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer buyer-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(tamperedBooking))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.price").value(1998.00))
                 .andExpect(jsonPath("$.pricingSource").value("server-catalog"))
+                .andExpect(jsonPath("$.customerEmail").value("buyer@example.com"))
                 .andReturn();
         String bookingId = objectMapper.readTree(createdBookingRes.getResponse().getContentAsString()).get("id").asText();
 

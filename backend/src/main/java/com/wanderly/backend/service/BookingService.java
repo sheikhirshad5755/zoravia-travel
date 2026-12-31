@@ -5,6 +5,7 @@ import com.wanderly.backend.dto.CheckoutRequest;
 import com.wanderly.backend.dto.CheckoutResponse;
 import com.wanderly.backend.dto.CheckoutSummaryResponse;
 import com.wanderly.backend.dto.CreateBookingRequest;
+import com.wanderly.backend.exception.BookingAccessDeniedException;
 import com.wanderly.backend.exception.BookingConflictException;
 import com.wanderly.backend.exception.BookingNotFoundException;
 import com.wanderly.backend.exception.EmptyCartException;
@@ -65,6 +66,14 @@ public class BookingService {
                 .toList();
     }
 
+    public List<BookingResponse> getBookingsForCustomer(FirebasePrincipal principal) {
+        String uid = requireUid(principal);
+        return bookingRepository.findAll().stream()
+                .filter(b -> uid.equals(b.getCustomerId()))
+                .map(BookingResponse::from)
+                .toList();
+    }
+
     public List<BookingResponse> searchBookings(String search, BookingStatus status, SearchTab type) {
         String query = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
         return bookingRepository.findAll().stream()
@@ -87,7 +96,18 @@ public class BookingService {
         return BookingResponse.from(booking);
     }
 
-    public BookingResponse createBooking(CreateBookingRequest request) {
+    public BookingResponse getBookingByIdForCustomer(String id, FirebasePrincipal principal) {
+        Booking booking = bookingRepository.findById(id)
+                .orElseThrow(() -> new BookingNotFoundException(id));
+        assertOwnership(booking, principal);
+        return BookingResponse.from(booking);
+    }
+
+    public BookingResponse createBooking(CreateBookingRequest request, FirebasePrincipal principal) {
+        String uid = requireUid(principal);
+        String verifiedEmail = (principal.email() != null && !principal.email().isBlank())
+                ? principal.email().trim().toLowerCase(Locale.ROOT)
+                : "";
         validateIsoDate(request.date());
 
         String id = "booking-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -125,9 +145,9 @@ public class BookingService {
                 now
         );
         booking.setDestinationId(resolvedDestinationId);
-        booking.setCustomerEmail(request.customerEmail() != null && !request.customerEmail().isBlank()
-                ? request.customerEmail().trim().toLowerCase(Locale.ROOT)
-                : DEFAULT_RECIPIENT_EMAIL);
+        // Always associate with verified Firebase token identity; never trust frontend-supplied email/ID
+        booking.setCustomerId(uid);
+        booking.setCustomerEmail(verifiedEmail.isEmpty() ? null : verifiedEmail);
         booking.setTaxAmount(taxAmount);
         booking.setTotalAmount(totalAmount);
         booking.setUpdatedAt(now);
@@ -137,9 +157,10 @@ public class BookingService {
         return BookingResponse.from(saved);
     }
 
-    public BookingResponse confirmBooking(String id) {
+    public BookingResponse confirmBookingForCustomer(String id, FirebasePrincipal principal) {
         Booking booking = bookingRepository.findById(id)
                 .orElseThrow(() -> new BookingNotFoundException(id));
+        assertOwnership(booking, principal);
 
         if (booking.getStatus() == BookingStatus.CONFIRMED) {
             throw new BookingConflictException("Booking '" + id + "' is already confirmed.");
@@ -208,11 +229,11 @@ public class BookingService {
         return BookingResponse.from(saved);
     }
 
-    public void deleteBooking(String id) {
-        boolean deleted = bookingRepository.deleteById(id);
-        if (!deleted) {
-            throw new BookingNotFoundException(id);
-        }
+    public void deleteBookingForCustomer(String id, FirebasePrincipal principal) {
+        Booking existing = bookingRepository.findById(id)
+                .orElseThrow(() -> new BookingNotFoundException(id));
+        assertOwnership(existing, principal);
+        bookingRepository.deleteById(id);
     }
 
     public void deleteBookingAsAdmin(String id, FirebasePrincipal actor) {
@@ -236,14 +257,17 @@ public class BookingService {
         }
     }
 
-    public CheckoutSummaryResponse calculateSummary() {
+    public CheckoutSummaryResponse calculateSummaryForCustomer(FirebasePrincipal principal) {
+        String uid = requireUid(principal);
         List<Booking> active = bookingRepository.findAll().stream()
+                .filter(b -> uid.equals(b.getCustomerId()))
                 .filter(b -> b.getStatus() != BookingStatus.CANCELLED)
                 .toList();
         return buildSummary(active);
     }
 
-    public CheckoutResponse checkout(CheckoutRequest request) {
+    public CheckoutResponse checkoutForCustomer(CheckoutRequest request, FirebasePrincipal principal) {
+        requireUid(principal);
         if (request == null || request.bookingIds() == null || request.bookingIds().isEmpty()) {
             throw new EmptyCartException("At least one booking ID is required for checkout.");
         }
@@ -260,8 +284,16 @@ public class BookingService {
                         List::copyOf
                 ));
 
-        String recipientEmail = (request.email() != null && !request.email().isBlank())
-                ? request.email().trim()
+        // Verify every requested booking exists and belongs to the authenticated user
+        for (String id : uniqueIds) {
+            Booking booking = bookingRepository.findById(id)
+                    .orElseThrow(() -> new BookingNotFoundException(id));
+            assertOwnership(booking, principal);
+        }
+
+        // Always use the verified Firebase token email for checkout confirmation
+        String recipientEmail = (principal.email() != null && !principal.email().isBlank())
+                ? principal.email().trim().toLowerCase(Locale.ROOT)
                 : DEFAULT_RECIPIENT_EMAIL;
 
         List<Booking> confirmedBookings = bookingRepository.confirmByIds(uniqueIds);
@@ -270,7 +302,7 @@ public class BookingService {
                 .toList();
 
         CheckoutSummaryResponse summary = buildSummary(confirmedBookings);
-        String message = "Thank you for booking with Wanderly! Confirmed " + confirmedIds.size()
+        String message = "Thank you for booking with Zoravia Travel! Confirmed " + confirmedIds.size()
                 + " selected booking(s). An itinerary confirmation has been dispatched to " + recipientEmail + ".";
 
         return new CheckoutResponse(
@@ -280,6 +312,20 @@ public class BookingService {
                 summary,
                 confirmedBookings.stream().map(BookingResponse::from).toList()
         );
+    }
+
+    private String requireUid(FirebasePrincipal principal) {
+        if (principal == null || principal.uid() == null || principal.uid().isBlank()) {
+            throw new BookingAccessDeniedException("Authenticated user is required to access bookings.");
+        }
+        return principal.uid();
+    }
+
+    private void assertOwnership(Booking booking, FirebasePrincipal principal) {
+        String uid = requireUid(principal);
+        if (booking.getCustomerId() == null || !uid.equals(booking.getCustomerId())) {
+            throw new BookingAccessDeniedException("You do not have permission to access this booking.");
+        }
     }
 
     private CheckoutSummaryResponse buildSummary(List<Booking> bookings) {

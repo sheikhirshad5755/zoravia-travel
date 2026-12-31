@@ -1,9 +1,11 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import {
   User,
+  createUserWithEmailAndPassword,
   onIdTokenChanged,
   signInWithEmailAndPassword,
   signOut,
+  updateProfile,
 } from 'firebase/auth';
 import { fetchAdminMe } from '../api/admin';
 import { firebaseAuth, isFirebaseClientConfigured } from '../lib/firebase';
@@ -15,6 +17,7 @@ interface AuthContextValue {
   isConfigured: boolean;
   loading: boolean;
   login: (email: string, password: string) => Promise<{ isAdmin: boolean; adminError: string | null }>;
+  register: (fullName: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   getIdToken: (forceRefresh?: boolean) => Promise<string | null>;
 }
@@ -110,6 +113,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return result;
   }, []);
 
+  const register = useCallback(async (fullName: string, email: string, password: string) => {
+    if (!firebaseAuth) {
+      throw new Error(
+        'Firebase Web Auth is not configured yet. Set VITE_FIREBASE_* values and rebuild.'
+      );
+    }
+
+    const trimmedName = fullName.trim();
+    const credential = await createUserWithEmailAndPassword(firebaseAuth, email.trim(), password);
+    if (trimmedName) {
+      await updateProfile(credential.user, { displayName: trimmedName });
+    }
+    setUser(credential.user);
+    setIsAdmin(false);
+    setAdminError(null);
+  }, []);
+
   const logout = useCallback(async () => {
     if (firebaseAuth) {
       await signOut(firebaseAuth);
@@ -133,6 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isConfigured: isFirebaseClientConfigured,
         loading,
         login,
+        register,
         logout,
         getIdToken,
       }}

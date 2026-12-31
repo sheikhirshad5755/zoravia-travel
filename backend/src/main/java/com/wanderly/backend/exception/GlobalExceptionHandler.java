@@ -31,6 +31,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), request.getRequestURI(), Map.of());
     }
 
+    @ExceptionHandler(BookingAccessDeniedException.class)
+    public ResponseEntity<ApiErrorResponse> handleAccessDenied(BookingAccessDeniedException ex, HttpServletRequest request) {
+        return build(HttpStatus.FORBIDDEN, ex.getMessage(), request.getRequestURI(), Map.of());
+    }
+
     @ExceptionHandler(EmptyCartException.class)
     public ResponseEntity<ApiErrorResponse> handleEmptyCart(EmptyCartException ex, HttpServletRequest request) {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage(), request.getRequestURI(), Map.of());

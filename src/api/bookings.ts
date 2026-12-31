@@ -34,11 +34,12 @@ interface ApiErrorPayload {
   fieldErrors?: Record<string, string>;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, token: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
       ...(init?.headers ?? {}),
     },
   });
@@ -65,39 +66,39 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function fetchBookings(): Promise<Booking[]> {
-  return request<Booking[]>('/api/bookings');
+export function fetchBookings(token: string): Promise<Booking[]> {
+  return request<Booking[]>('/api/bookings', token);
 }
 
-export function fetchBookingSummary(): Promise<CheckoutSummary> {
-  return request<CheckoutSummary>('/api/bookings/summary');
+export function fetchBookingSummary(token: string): Promise<CheckoutSummary> {
+  return request<CheckoutSummary>('/api/bookings/summary', token);
 }
 
-export function createBooking(payload: CreateBookingPayload): Promise<Booking> {
-  return request<Booking>('/api/bookings', {
+export function createBooking(token: string, payload: CreateBookingPayload): Promise<Booking> {
+  return request<Booking>('/api/bookings', token, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
 }
 
-export function confirmBooking(id: string): Promise<Booking> {
-  return request<Booking>(`/api/bookings/${encodeURIComponent(id)}/confirm`, {
+export function confirmBooking(token: string, id: string): Promise<Booking> {
+  return request<Booking>(`/api/bookings/${encodeURIComponent(id)}/confirm`, token, {
     method: 'PATCH',
   });
 }
 
-export function deleteBooking(id: string): Promise<void> {
-  return request<void>(`/api/bookings/${encodeURIComponent(id)}`, {
+export function deleteBooking(token: string, id: string): Promise<void> {
+  return request<void>(`/api/bookings/${encodeURIComponent(id)}`, token, {
     method: 'DELETE',
   });
 }
 
 export function checkoutBookings(
-  bookingIds: string[],
-  email?: string
+  token: string,
+  bookingIds: string[]
 ): Promise<CheckoutResponse> {
-  return request<CheckoutResponse>('/api/bookings/checkout', {
+  return request<CheckoutResponse>('/api/bookings/checkout', token, {
     method: 'POST',
-    body: JSON.stringify(email ? { bookingIds, email } : { bookingIds }),
+    body: JSON.stringify({ bookingIds }),
   });
 }

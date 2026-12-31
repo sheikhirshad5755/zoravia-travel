@@ -47,7 +47,10 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return "OPTIONS".equalsIgnoreCase(request.getMethod()) || !path.startsWith("/api/admin/");
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            return true;
+        }
+        return !path.startsWith("/api/admin/") && !path.startsWith("/api/bookings");
     }
 
     @Override
@@ -56,12 +59,14 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
+        boolean isAdminRoute = request.getRequestURI().startsWith("/api/admin/");
+
         if (firebaseAuth.isEmpty()) {
             writeError(
                     response,
                     request.getRequestURI(),
                     HttpStatus.SERVICE_UNAVAILABLE,
-                    "Admin authentication is unavailable because Firebase Auth is not initialized. Run with SPRING_PROFILES_ACTIVE=firestore."
+                    "Authentication is unavailable because Firebase Auth is not initialized. Run with SPRING_PROFILES_ACTIVE=firestore."
             );
             return;
         }
@@ -93,7 +98,7 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
             Map<String, Object> claims = decoded.getClaims();
             boolean isAdmin = Boolean.TRUE.equals(claims.get("admin"));
 
-            if (!isAdmin) {
+            if (isAdminRoute && !isAdmin) {
                 log.warn("Non-admin user '{}' attempted to access {}", decoded.getUid(), request.getRequestURI());
                 writeError(
                         response,
@@ -109,10 +114,13 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
                     decoded.getEmail() != null ? decoded.getEmail() : "",
                     claims
             );
+            List<SimpleGrantedAuthority> authorities = isAdmin
+                    ? List.of(new SimpleGrantedAuthority("ROLE_USER"), new SimpleGrantedAuthority("ROLE_ADMIN"))
+                    : List.of(new SimpleGrantedAuthority("ROLE_USER"));
             UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                     principal,
                     null,
-                    List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
+                    authorities
             );
             SecurityContextHolder.getContext().setAuthentication(auth);
             filterChain.doFilter(request, response);

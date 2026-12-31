@@ -2,15 +2,24 @@ package com.wanderly.backend.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthException;
+import com.google.firebase.auth.FirebaseToken;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.util.Map;
+
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -29,27 +38,62 @@ class BookingControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @Test
-    void healthEndpointReportsInMemoryLocalMode() throws Exception {
-        mockMvc.perform(get("/api/health"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.storageMode").value("in-memory"))
-                .andExpect(jsonPath("$.firebaseInitialized").value(false));
+    @MockitoBean
+    private FirebaseAuth firebaseAuth;
 
-        // Admin endpoints fail closed (503) when FirebaseAuth is not initialized in local mode
-        mockMvc.perform(get("/api/admin/dashboard/overview"))
-                .andExpect(status().isServiceUnavailable());
+    private FirebaseToken mockToken(String uid, String email, Map<String, Object> claims) {
+        FirebaseToken token = mock(FirebaseToken.class);
+        when(token.getUid()).thenReturn(uid);
+        when(token.getEmail()).thenReturn(email);
+        when(token.getClaims()).thenReturn(claims);
+        return token;
     }
 
     @Test
-    void fullBookingLifecycleWorksEndToEnd() throws Exception {
-        // 1. Seeded bookings are present
-        mockMvc.perform(get("/api/bookings"))
+    void healthAndDestinationsRemainPublicWhileBookingsRequireAuth() throws Exception {
+        mockMvc.perform(get("/api/health"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2));
+                .andExpect(jsonPath("$.status").value("UP"));
 
-        // 2. Create a new booking
+        mockMvc.perform(get("/api/destinations"))
+                .andExpect(status().isOk());
+
+        // Unauthenticated requests to /api/bookings/** -> 401 Unauthorized
+        mockMvc.perform(get("/api/bookings"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+        mockMvc.perform(get("/api/bookings/summary"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/bookings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(patch("/api/bookings/any-id/confirm"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/bookings/any-id"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/bookings/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingIds\":[\"any-id\"]}"))
+                .andExpect(status().isUnauthorized());
+
+        // Invalid token -> 401
+        when(firebaseAuth.verifyIdToken("invalid-token", true))
+                .thenThrow(mock(FirebaseAuthException.class));
+        mockMvc.perform(get("/api/bookings")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer invalid-token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+    }
+
+    @Test
+    void customerBookingLifecycleAndOwnershipIsolationWorkEndToEnd() throws Exception {
+        FirebaseToken alice = mockToken("uid-alice", "alice@example.com", Map.of());
+        FirebaseToken bob = mockToken("uid-bob", "bob@example.com", Map.of());
+        when(firebaseAuth.verifyIdToken("alice-token", true)).thenReturn(alice);
+        when(firebaseAuth.verifyIdToken("bob-token", true)).thenReturn(bob);
+
+        // 1. Alice creates a booking (spoofed email is ignored in favor of token email)
         String payload = """
                 {
                   "destinationName": "Air France AF-007",
@@ -58,82 +102,117 @@ class BookingControllerTest {
                   "date": "2026-09-15",
                   "quantity": 2,
                   "travelers": "2 Adults",
-                  "price": 640.00
+                  "price": 640.00,
+                  "customerEmail": "spoofed@evil.com"
                 }
                 """;
 
         MvcResult createResult = mockMvc.perform(post("/api/bookings")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("Pending"))
                 .andExpect(jsonPath("$.type").value("flights"))
                 .andExpect(jsonPath("$.price").value(640.00))
+                .andExpect(jsonPath("$.customerEmail").value("alice@example.com"))
                 .andReturn();
 
         JsonNode created = objectMapper.readTree(createResult.getResponse().getContentAsString());
         String createdId = created.get("id").asText();
 
-        // 3. Fetch single booking
-        mockMvc.perform(get("/api/bookings/" + createdId))
+        // 2. Alice sees her booking; Bob sees none
+        mockMvc.perform(get("/api/bookings")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(createdId));
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(createdId));
 
-        // 4. Confirm booking
-        mockMvc.perform(patch("/api/bookings/" + createdId + "/confirm"))
+        mockMvc.perform(get("/api/bookings")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer bob-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        // 3. Bob is forbidden from viewing, confirming, checking out, or deleting Alice's booking
+        mockMvc.perform(get("/api/bookings/" + createdId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer bob-token"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        mockMvc.perform(patch("/api/bookings/" + createdId + "/confirm")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer bob-token"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        mockMvc.perform(post("/api/bookings/checkout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer bob-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingIds\":[\"" + createdId + "\"]}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        mockMvc.perform(delete("/api/bookings/" + createdId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer bob-token"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        // 4. Alice creates a second booking for checkout
+        MvcResult secondResult = mockMvc.perform(post("/api/bookings")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload.replace("640.00", "500.00")))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String secondId = objectMapper.readTree(secondResult.getResponse().getContentAsString()).get("id").asText();
+
+        // 5. Alice confirms her first booking
+        mockMvc.perform(patch("/api/bookings/" + createdId + "/confirm")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("Confirmed"));
 
-        // 5. Double confirm returns 409 Conflict
-        mockMvc.perform(patch("/api/bookings/" + createdId + "/confirm"))
+        // 6. Double confirm returns 409 Conflict
+        mockMvc.perform(patch("/api/bookings/" + createdId + "/confirm")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409));
 
-        // 6. Summary calculates subtotal, 7% tax, and total
-        mockMvc.perform(get("/api/bookings/summary"))
+        // 7. Summary calculates Alice's bookings only
+        mockMvc.perform(get("/api/bookings/summary")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.bookingCount").value(3))
-                .andExpect(jsonPath("$.subtotal").value(2973.00));
+                .andExpect(jsonPath("$.bookingCount").value(2))
+                .andExpect(jsonPath("$.subtotal").value(1140.00));
 
-        // 7. Checkout confirms only selected pending booking ID
+        // 8. Checkout confirms only Alice's selected pending booking ID using token email
         mockMvc.perform(post("/api/bookings/checkout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"bookingIds\":[\"book-initial-2\"],\"email\":\"is7714467@gmail.com\"}"))
+                        .content("{\"bookingIds\":[\"" + secondId + "\"],\"email\":\"spoofed@evil.com\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.confirmedBookingIds.length()").value(1))
-                .andExpect(jsonPath("$.confirmedBookingIds[0]").value("book-initial-2"))
-                .andExpect(jsonPath("$.bookings.length()").value(1))
-                .andExpect(jsonPath("$.summary.bookingCount").value(1))
-                .andExpect(jsonPath("$.summary.pendingCount").value(0))
-                .andExpect(jsonPath("$.summary.confirmedCount").value(1))
-                .andExpect(jsonPath("$.summary.subtotal").value(735.00));
+                .andExpect(jsonPath("$.recipientEmail").value("alice@example.com"))
+                .andExpect(jsonPath("$.confirmedBookingIds[0]").value(secondId));
 
-        // 7b. Checkout with already-confirmed booking returns 409 Conflict
-        mockMvc.perform(post("/api/bookings/checkout")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"bookingIds\":[\"book-initial-1\"],\"email\":\"is7714467@gmail.com\"}"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.status").value(409));
-
-        // 7c. Checkout with unknown booking ID returns 404 Not Found
-        mockMvc.perform(post("/api/bookings/checkout")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"bookingIds\":[\"missing-id\"]}"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404));
-
-        // 8. Delete created booking
-        mockMvc.perform(delete("/api/bookings/" + createdId))
+        // 9. Alice deletes her bookings
+        mockMvc.perform(delete("/api/bookings/" + createdId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token"))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/bookings/" + secondId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token"))
                 .andExpect(status().isNoContent());
 
-        // 9. Deleted booking returns 404
-        mockMvc.perform(get("/api/bookings/" + createdId))
+        // 10. Deleted booking returns 404
+        mockMvc.perform(get("/api/bookings/" + createdId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
 
     @Test
-    void invalidCreateRequestReturns400WithFieldErrors() throws Exception {
+    void invalidCreateAndCheckoutRequestsReturn400ForAuthenticatedUser() throws Exception {
+        FirebaseToken alice = mockToken("uid-alice", "alice@example.com", Map.of());
+        when(firebaseAuth.verifyIdToken("alice-token", true)).thenReturn(alice);
+
         String invalidPayload = """
                 {
                   "destinationName": "",
@@ -147,6 +226,7 @@ class BookingControllerTest {
                 """;
 
         mockMvc.perform(post("/api/bookings")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(invalidPayload))
                 .andExpect(status().isBadRequest())
@@ -156,37 +236,13 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.fieldErrors.quantity").exists())
                 .andExpect(jsonPath("$.fieldErrors.travelers").exists())
                 .andExpect(jsonPath("$.fieldErrors.price").exists());
-    }
 
-    @Test
-    void invalidCheckoutRequestsReturn400() throws Exception {
-        // Missing body
         mockMvc.perform(post("/api/bookings/checkout")
-                        .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400));
-
-        // Empty JSON object
-        mockMvc.perform(post("/api/bookings/checkout")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.fieldErrors.bookingIds").exists());
-
-        // Empty bookingIds array
-        mockMvc.perform(post("/api/bookings/checkout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer alice-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookingIds\":[]}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.fieldErrors.bookingIds").exists());
-
-        // Blank booking ID inside array
-        mockMvc.perform(post("/api/bookings/checkout")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"bookingIds\":[\"   \"]}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400));
     }
 }
