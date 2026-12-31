@@ -22,6 +22,7 @@ import AdminDestinationsPage from './pages/admin/AdminDestinationsPage';
 import AdminCustomersPage from './pages/admin/AdminCustomersPage';
 import AdminAuditLogsPage from './pages/admin/AdminAuditLogsPage';
 import { Booking, SearchTab } from './types';
+import { useAuth } from './contexts/AuthContext';
 import {
   CheckoutSummary,
   checkoutBookings,
@@ -33,6 +34,7 @@ import {
 } from './api/bookings';
 
 function CustomerHomePage() {
+  const { user } = useAuth();
   const [isBookingsOpen, setIsBookingsOpen] = useState(false);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [summary, setSummary] = useState<CheckoutSummary | null>(null);
@@ -147,7 +149,7 @@ function CustomerHomePage() {
     setBookingError(null);
     setCheckoutMessage(null);
     try {
-      const result = await checkoutBookings(pendingIds, 'is7714467@gmail.com');
+      const result = await checkoutBookings(pendingIds, user?.email ?? 'is7714467@gmail.com');
       const confirmedById = new Map(result.bookings.map((b) => [b.id, b]));
       setBookings((prev) =>
         prev.map((b) => confirmedById.get(b.id) ?? b)

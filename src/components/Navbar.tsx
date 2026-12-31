@@ -4,8 +4,23 @@
  */
 
 import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Phone, User, Landmark, HelpCircle, Compass, Menu, ClipboardList, RefreshCw, X } from 'lucide-react';
+import {
+  Phone,
+  User,
+  Landmark,
+  HelpCircle,
+  Menu,
+  ClipboardList,
+  RefreshCw,
+  X,
+  LogOut,
+  LogIn,
+  ShieldCheck,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import LoginModal from './auth/LoginModal';
 
 interface NavbarProps {
   onOpenBookings: () => void;
@@ -13,10 +28,30 @@ interface NavbarProps {
 }
 
 export default function Navbar({ onOpenBookings, bookingsCount }: NavbarProps) {
+  const { user, isAdmin, logout } = useAuth();
+  const navigate = useNavigate();
   const [activeLink, setActiveLink] = useState('Home');
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [loginModalMode, setLoginModalMode] = useState<'login' | 'switch'>('login');
   const [currency, setCurrency] = useState<'USD' | 'EUR' | 'GBP'>('USD');
+
+  const userInitials = user?.email ? user.email.slice(0, 2).toUpperCase() : null;
+
+  const openLoginModal = (mode: 'login' | 'switch') => {
+    setIsProfileOpen(false);
+    setIsMobileMenuOpen(false);
+    setLoginModalMode(mode);
+    setIsLoginModalOpen(true);
+  };
+
+  const handleLogout = async () => {
+    setIsProfileOpen(false);
+    setIsMobileMenuOpen(false);
+    await logout();
+    navigate('/', { replace: true });
+  };
 
   const navLinks = [
     'Home',
@@ -131,9 +166,16 @@ export default function Navbar({ onOpenBookings, bookingsCount }: NavbarProps) {
               onClick={() => setIsProfileOpen(!isProfileOpen)}
               className="w-10 h-10 border-2 border-primary-100 hover:border-primary-500 rounded-full flex items-center justify-center text-primary-500 bg-blue-50/50 hover:bg-blue-50 transition-all cursor-pointer relative"
               id="profile-toggle-btn"
+              title={user?.email ? `Account: ${user.email}` : 'Sign in or manage account'}
             >
-              <User className="w-5 h-5" />
-              <div className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-white rounded-full" />
+              {userInitials ? (
+                <span className="text-xs font-bold uppercase">{userInitials}</span>
+              ) : (
+                <User className="w-5 h-5" />
+              )}
+              {user && (
+                <div className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-white rounded-full" />
+              )}
             </button>
 
             {/* Profile Menu Popover */}
@@ -150,23 +192,16 @@ export default function Navbar({ onOpenBookings, bookingsCount }: NavbarProps) {
                     id="profile-menu"
                   >
                     <div className="flex items-center gap-3 pb-3 border-b border-gray-50">
-                      <div className="w-11 h-11 bg-primary-500 rounded-full flex items-center justify-center text-white text-base font-bold uppercase">
-                        IS
+                      <div className="w-11 h-11 bg-primary-500 rounded-full flex items-center justify-center text-white text-base font-bold uppercase shrink-0">
+                        {userInitials || <User className="w-5 h-5" />}
                       </div>
                       <div className="overflow-hidden">
-                        <h4 className="font-semibold text-sm text-brand-blue-dark truncate">My Account</h4>
-                        <p className="text-xs text-brand-blue-muted truncate">is7714467@gmail.com</p>
-                      </div>
-                    </div>
-
-                    {/* Loyaly Tier */}
-                    <div className="p-3 bg-gradient-to-r from-blue-50/50 to-indigo-50/50 rounded-xl space-y-1 border border-blue-50/50">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-brand-blue-muted font-medium">Gold Member Level</span>
-                        <span className="text-primary-500 font-bold uppercase tracking-wide">12,450 pts</span>
-                      </div>
-                      <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
-                        <div className="w-3/4 h-full bg-primary-500 rounded-full" />
+                        <h4 className="font-semibold text-sm text-brand-blue-dark truncate">
+                          {user ? (isAdmin ? 'Admin Account' : 'My Account') : 'Guest'}
+                        </h4>
+                        <p className="text-xs text-brand-blue-muted truncate">
+                          {user?.email || 'Not signed in'}
+                        </p>
                       </div>
                     </div>
 
@@ -177,7 +212,7 @@ export default function Navbar({ onOpenBookings, bookingsCount }: NavbarProps) {
                           setIsProfileOpen(false);
                           onOpenBookings();
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-brand-blue-dark hover:bg-gray-50 transition-colors text-left"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-brand-blue-dark hover:bg-gray-50 transition-colors text-left cursor-pointer"
                       >
                         <ClipboardList className="w-4 h-4 text-primary-500" />
                         My Reservations ({bookingsCount})
@@ -192,7 +227,7 @@ export default function Navbar({ onOpenBookings, bookingsCount }: NavbarProps) {
                             <button
                               key={curr}
                               onClick={() => setCurrency(curr)}
-                              className={`px-1.5 py-0.5 rounded ${currency === curr ? 'bg-white text-primary-500 font-bold shadow-xs' : 'text-gray-500'}`}
+                              className={`px-1.5 py-0.5 rounded cursor-pointer ${currency === curr ? 'bg-white text-primary-500 font-bold shadow-xs' : 'text-gray-500'}`}
                             >
                               {curr}
                             </button>
@@ -200,12 +235,68 @@ export default function Navbar({ onOpenBookings, bookingsCount }: NavbarProps) {
                         </div>
                       </div>
                       <button
-                        onClick={() => alert(`This application runs in sandbox mode, all search and booking simulations are executed locally with no billing impact. Email notifications are dispatched to is7714467@gmail.com`)}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-brand-blue-dark hover:bg-gray-50 transition-colors text-left"
+                        onClick={() => alert(
+                          user?.email
+                            ? `Notifications for your account will use ${user.email}.`
+                            : 'Sign in with your email to manage account notifications.'
+                        )}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-brand-blue-dark hover:bg-gray-50 transition-colors text-left cursor-pointer"
                       >
                         <HelpCircle className="w-4 h-4 text-primary-500" />
                         Support Help Center
                       </button>
+
+                      <div className="pt-2 mt-2 border-t border-gray-100 space-y-1">
+                        {isAdmin ? (
+                          <Link
+                            to="/admin"
+                            onClick={() => setIsProfileOpen(false)}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-primary-600 bg-blue-50 hover:bg-blue-100 transition-colors"
+                          >
+                            <ShieldCheck className="w-4 h-4" />
+                            Admin Panel
+                          </Link>
+                        ) : (
+                          <Link
+                            to="/admin/login"
+                            onClick={() => setIsProfileOpen(false)}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-brand-blue-dark hover:bg-gray-50 transition-colors"
+                          >
+                            <ShieldCheck className="w-4 h-4 text-primary-500" />
+                            Admin Login
+                          </Link>
+                        )}
+
+                        {user ? (
+                          <>
+                            <button
+                              onClick={() => openLoginModal('switch')}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-brand-blue-dark hover:bg-gray-50 transition-colors text-left cursor-pointer"
+                              id="switch-account-btn"
+                            >
+                              <RefreshCw className="w-4 h-4 text-primary-500" />
+                              Switch Account
+                            </button>
+                            <button
+                              onClick={() => void handleLogout()}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors text-left cursor-pointer"
+                              id="logout-btn"
+                            >
+                              <LogOut className="w-4 h-4" />
+                              Logout
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            onClick={() => openLoginModal('login')}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-white bg-primary-500 hover:bg-primary-600 transition-colors text-left cursor-pointer"
+                            id="login-btn"
+                          >
+                            <LogIn className="w-4 h-4" />
+                            Sign In
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </motion.div>
                 </>
@@ -273,13 +364,72 @@ export default function Navbar({ onOpenBookings, bookingsCount }: NavbarProps) {
                   <span className="font-semibold">+1 234 567 8900</span>
                 </div>
                 <div className="text-xs text-brand-blue-muted">
-                  Logged in: <span className="font-semibold text-brand-blue-dark">is7714467@gmail.com</span>
+                  {user?.email ? (
+                    <>
+                      Signed in as: <span className="font-semibold text-brand-blue-dark">{user.email}</span>
+                    </>
+                  ) : (
+                    <span>Not signed in</span>
+                  )}
+                </div>
+                <div className="flex flex-col gap-2">
+                  {isAdmin ? (
+                    <Link
+                      to="/admin"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-primary-600 bg-blue-50 hover:bg-blue-100"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      Admin Panel
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/admin/login"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-brand-blue-dark bg-gray-50 hover:bg-gray-100"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-primary-500" />
+                      Admin Login
+                    </Link>
+                  )}
+                  {user ? (
+                    <>
+                      <button
+                        onClick={() => openLoginModal('switch')}
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-brand-blue-dark bg-gray-50 hover:bg-gray-100 cursor-pointer"
+                      >
+                        <RefreshCw className="w-4 h-4 text-primary-500" />
+                        Switch Account
+                      </button>
+                      <button
+                        onClick={() => void handleLogout()}
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 cursor-pointer"
+                      >
+                        <LogOut className="w-4 h-4" />
+                        Logout
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={() => openLoginModal('login')}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-white bg-primary-500 hover:bg-primary-600 cursor-pointer"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      Sign In
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
+
+      <LoginModal
+        isOpen={isLoginModalOpen}
+        onClose={() => setIsLoginModalOpen(false)}
+        mode={loginModalMode}
+      />
     </header>
   );
 }

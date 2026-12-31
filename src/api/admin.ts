@@ -1,6 +1,5 @@
 import { Booking, Destination, SearchTab } from '../types';
-
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+import { API_BASE } from './config';
 
 export interface AdminBooking extends Omit<Booking, 'status'> {
   destinationId?: string | null;
@@ -130,6 +129,16 @@ export async function fetchPublicDestinations(): Promise<AdminDestination[]> {
   const res = await fetch(`${API_BASE}/api/destinations`);
   if (!res.ok) throw new Error('Unable to load destinations');
   return (await res.json()) as AdminDestination[];
+}
+
+export interface AdminMeResponse {
+  uid: string;
+  email: string;
+  admin: boolean;
+}
+
+export function fetchAdminMe(token: string): Promise<AdminMeResponse> {
+  return adminRequest<AdminMeResponse>('/api/admin/me', token);
 }
 
 export function fetchDashboardOverview(token: string): Promise<DashboardOverview> {

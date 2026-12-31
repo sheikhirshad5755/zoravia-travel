@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { Lock, Mail, Loader2, AlertCircle, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { Lock, Mail, Loader2, AlertCircle, ShieldCheck, ArrowLeft, LogOut } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 
 export default function AdminLoginPage() {
-  const { user, isAdmin, isConfigured, loading, login } = useAuth();
+  const { user, isAdmin, isConfigured, loading, login, logout } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -15,6 +15,11 @@ export default function AdminLoginPage() {
     return <Navigate to="/admin" replace />;
   }
 
+  const handleLogout = async () => {
+    setError(null);
+    await logout();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -22,7 +27,9 @@ export default function AdminLoginPage() {
     try {
       const result = await login(email, password);
       if (!result.isAdmin) {
-        setError('This account is not authorized as an administrator.');
+        setError(
+          result.adminError || 'This account is not authorized as an administrator.'
+        );
         return;
       }
       navigate('/admin', { replace: true });
@@ -51,6 +58,22 @@ export default function AdminLoginPage() {
             Sign in with your authorized administrator credentials.
           </p>
         </div>
+
+        {user && !isAdmin && (
+          <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-100 text-brand-blue-dark text-xs flex items-center justify-between gap-2">
+            <span className="truncate">
+              Signed in as <strong className="font-semibold">{user.email}</strong> (non-admin)
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="shrink-0 inline-flex items-center gap-1 font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          </div>
+        )}
 
         {!isConfigured && (
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">

@@ -1,6 +1,5 @@
 import { Booking, SearchTab } from '../types';
-
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+import { API_BASE } from './config';
 
 export interface CreateBookingPayload {
   destinationName: string;
